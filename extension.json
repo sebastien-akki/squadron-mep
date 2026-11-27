@@ -1,0 +1,119 @@
+{
+  "id": "mep",
+  "version": "0.1.0",
+  "api": 1,
+  "squadron": ">=0.59.0",
+  "name": {
+    "en": "Production release",
+    "fr": "MEP"
+  },
+  "description": {
+    "en": "Prepares a production release with a merge-based git flow: the Jira tickets of the project in its release status and assigned to you, a release branch from main with their features merged, the pull request to main, then after your merge the Jira update (comment, status, reassignment to the PO), the tag, the cleanup and main merged into staging. An agent does the work and waits for your go.",
+    "fr": "Prépare une mise en production avec un flux git par merges : les tickets Jira du projet dans son statut de MEP et qui vous sont affectés, une branche release depuis main avec leurs features mergées, la PR vers main, puis après votre merge la mise à jour Jira (commentaire, statut, réaffectation au PO), le tag, le nettoyage et main mergée dans staging. Un agent fait le travail et attend votre feu vert."
+  },
+  "logo": "logo.svg",
+  "wasm": "target/wasm32-wasip2/release/mep.wasm",
+  "contributes": {
+    "items": [
+      {
+        "slot": "agent.tools",
+        "id": "mep",
+        "label": {
+          "en": "Release",
+          "fr": "MEP"
+        },
+        "hint": {
+          "en": "Prepare a production release",
+          "fr": "Préparer une mise en production"
+        },
+        "icon": "logo",
+        "words": [
+          "mep",
+          "release",
+          "production",
+          "mise en production",
+          "livrer"
+        ],
+        "action": {
+          "panel.open": "main"
+        }
+      }
+    ],
+    "panels": [
+      {
+        "id": "main",
+        "title": {
+          "en": "Production release",
+          "fr": "MEP"
+        },
+        "page": "panel/index.html"
+      }
+    ],
+    "accounts": {
+      "label": {
+        "en": "Jira sites",
+        "fr": "Sites Jira"
+      },
+      "check": true,
+      "fields": [
+        {
+          "id": "site",
+          "label": {
+            "en": "Site",
+            "fr": "Site"
+          },
+          "kind": "host",
+          "hint": {
+            "en": "company.atlassian.net"
+          }
+        },
+        {
+          "id": "email",
+          "label": {
+            "en": "Email",
+            "fr": "E-mail"
+          }
+        },
+        {
+          "id": "token",
+          "label": {
+            "en": "API token",
+            "fr": "Jeton d’API"
+          },
+          "kind": "secret",
+          "hint": {
+            "en": "Create API token (not “with scopes”)",
+            "fr": "Créer un jeton d’API (pas « avec des portées »)"
+          },
+          "url": "https://id.atlassian.com/manage-profile/security/api-tokens"
+        }
+      ]
+    },
+    "tools": [
+      {
+        "name": "update_tickets",
+        "description": "After a production release is merged into main: adds the comment to each delivered Jira ticket, then, as set in the MEP panel for this project, moves it to the status that follows a release and assigns it to the project's PO. Call it once: a second call comments twice. Answers one line per ticket; FAILED marks what the user must fix in Jira.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The delivered ticket keys, like RM-12."
+            },
+            "comment": {
+              "type": "string",
+              "description": "The comment to add, like Mis en production le 27/11/2026 à 14:30 (release/20261127_1430)."
+            }
+          },
+          "required": [
+            "keys",
+            "comment"
+          ]
+        }
+      }
+    ]
+  }
+}
