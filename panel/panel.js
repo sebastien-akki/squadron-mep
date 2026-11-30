@@ -19,8 +19,9 @@ const T = fr
       poHint: 'Nom ou e-mail',
       poName: (n) => `Réaffectés à ${n}`,
       noAccount: 'Pour mettre à jour Jira, ajoutez votre compte dans Réglages › Extensions › MEP.',
+      noBitbucket: 'Pour suivre le pipeline de déploiement, ajoutez un compte Bitbucket (serveur api.bitbucket.org) dans Réglages › Extensions › MEP.',
       prepare: 'Préparer la MEP',
-      how: 'Un agent cherche les tickets, vérifie que leurs features existent et sont passées en staging, puis attend votre feu vert. Il crée ensuite la release depuis main, y merge les features et ouvre la PR vers main. Vous la mergez vous-même : l’agent met alors à jour les tickets Jira, pose le tag, supprime les branches livrées et merge main dans staging.',
+      how: 'Un agent cherche les tickets, vérifie que leurs features existent et sont passées en staging, puis attend votre feu vert. Il crée ensuite la release depuis main, y merge les features et ouvre la PR vers main. Vous la mergez vous-même : l’agent suit alors le pipeline de déploiement et vous en donne le lien. Une fois la production déployée, il met à jour les tickets Jira, pose le tag, supprime les branches livrées et merge main dans staging.',
       opened: 'La fenêtre Nouvel agent est ouverte : lancez l’agent, il vous montrera les tickets avant de toucher aux branches.',
     }
   : {
@@ -39,8 +40,9 @@ const T = fr
       poHint: 'Name or e-mail',
       poName: (n) => `Assigned to ${n}`,
       noAccount: 'To update Jira, add your account in Settings › Extensions › Production release.',
+      noBitbucket: 'To follow the deployment pipeline, add a Bitbucket account (server api.bitbucket.org) in Settings › Extensions › Production release.',
       prepare: 'Prepare the release',
-      how: 'An agent finds the tickets, checks that their features exist and went through staging, then waits for your go. It then creates the release from main, merges the features into it and opens the pull request to main. You merge it yourself: the agent then updates the Jira tickets, tags main, deletes the delivered branches and merges main into staging.',
+      how: 'An agent finds the tickets, checks that their features exist and went through staging, then waits for your go. It then creates the release from main, merges the features into it and opens the pull request to main. You merge it yourself: the agent then follows the deployment pipeline and gives you its link. Once production is deployed, it updates the Jira tickets, tags main, deletes the delivered branches and merges main into staging.',
       opened: 'The New agent window is open: start the agent, it will show you the tickets before touching any branch.',
     }
 
@@ -88,7 +90,7 @@ function show(d) {
   }
   query.replaceChildren(...(d.jql ? [h('p', { className: 'hint muted' }, T.query), h('pre', {}, d.jql)] : [h('p', { className: 'hint muted' }, T.empty)]))
   poName.textContent = d.po_name ? T.poName(d.po_name) : ''
-  account.textContent = d.accounts ? '' : T.noAccount
+  account.textContent = [d.accounts ? '' : T.noAccount, d.bitbucket ? '' : T.noBitbucket].filter(Boolean).join(' ')
   ready()
 }
 
@@ -101,7 +103,7 @@ squadron.on((msg) => {
   } else if (msg.type === 'error') {
     error.textContent = msg.message
     query.replaceChildren()
-    if (form.hidden) show({ jira: '', status: '', done: '', po: '', jql: '', accounts: 1 })
+    if (form.hidden) show({ jira: '', status: '', done: '', po: '', jql: '', accounts: 1, bitbucket: true })
   }
 })
 

@@ -18,14 +18,23 @@ Shared branches (feature/*, staging, main) are only entered by merge or by a "Me
 
 3. Pull request to main
    - Open it with Squadron's `create_pull` tool: source `release/<date>`, target `main`, title `MEP du <DD/MM HH:mm> - <ticket keys>`, description listing each ticket with its title.
-   - Merging it deploys production. Tell the user to merge it with the "Merge commit" strategy, then wait with `wait_pull` (until `merged`) and end your turn.
+   - Merging it starts the production deployment. Tell the user to merge it with the "Merge commit" strategy, then wait with `wait_pull` (until `merged`) and end your turn.
    - If it is closed without merge, stop and ask the user.
 
-4. Jira, right after the merge
+4. Deployment
+   - `git fetch origin`. The merge commit is `git rev-parse origin/main`, the repository `git remote get-url origin`.
+   - Call the `mep_pipeline` tool with them. It finds the Bitbucket Pipelines run of the merge commit and answers with its state, its link and its steps, and shows it on your row in Squadron. Give the user the link as soon as you have it.
+   - NOT_STARTED, PENDING or RUNNING: run `sleep 60` in the background, then call `mep_pipeline` again when it ends. Tell the user only when the running step changes. Still NOT_STARTED after 5 minutes: ask the user.
+   - PAUSED: a step waits for someone to start it in Bitbucket. Tell the user, with the link, and keep following.
+   - SUCCESSFUL: the production is deployed, go on with Jira.
+   - Any other state (FAILED, ERROR, STOPPED, EXPIRED): show the user the failed step and the link, and stop. No Jira update, no tag, no cleanup until the user tells you what to do: if only a step after the deployment failed, they may tell you to go on.
+   - If the tool is missing or fails (no Bitbucket account, a repository off Bitbucket), give the user the link of the repository's pipelines when you can build it, ask them to tell you when the deployment has succeeded, and wait. Never update Jira before the deployment succeeded.
+
+5. Jira, once deployed
    - Call the `mep_update_tickets` tool once, with the delivered ticket keys and the comment `Mis en production le <DD/MM/YYYY> à <HH:mm> (release/<date>).` It adds the comment to each ticket, then, as set in the MEP panel for this project, moves it to the status that follows a release and assigns it to the project's PO.
    - Show the user its result. A line with FAILED is for the user to fix in Jira: do not call the tool again, it would comment twice. If the tool is missing or has no Jira account, tell the user and go on.
 
-5. Tag and cleanup, the same day
+6. Tag and cleanup, once deployed
    ```
    git fetch origin
    git switch main

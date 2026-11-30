@@ -1,6 +1,6 @@
 {
   "id": "mep",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 1,
   "squadron": ">=0.59.0",
   "name": {
@@ -8,8 +8,8 @@
     "fr": "MEP"
   },
   "description": {
-    "en": "Prepares a production release with a merge-based git flow: the Jira tickets of the project in its release status and assigned to you, a release branch from main with their features merged, the pull request to main, then after your merge the Jira update (comment, status, reassignment to the PO), the tag, the cleanup and main merged into staging. An agent does the work and waits for your go.",
-    "fr": "Prépare une mise en production avec un flux git par merges : les tickets Jira du projet dans son statut de MEP et qui vous sont affectés, une branche release depuis main avec leurs features mergées, la PR vers main, puis après votre merge la mise à jour Jira (commentaire, statut, réaffectation au PO), le tag, le nettoyage et main mergée dans staging. Un agent fait le travail et attend votre feu vert."
+    "en": "Prepares a production release with a merge-based git flow: the Jira tickets of the project in its release status and assigned to you, a release branch from main with their features merged, the pull request to main, then after your merge the deployment pipeline followed until it succeeds, the Jira update (comment, status, reassignment to the PO), the tag, the cleanup and main merged into staging. An agent does the work and waits for your go.",
+    "fr": "Prépare une mise en production avec un flux git par merges : les tickets Jira du projet dans son statut de MEP et qui vous sont affectés, une branche release depuis main avec leurs features mergées, la PR vers main, puis après votre merge le pipeline de déploiement suivi jusqu’à sa réussite, la mise à jour Jira (commentaire, statut, réaffectation au PO), le tag, le nettoyage et main mergée dans staging. Un agent fait le travail et attend votre feu vert."
   },
   "logo": "logo.svg",
   "wasm": "target/wasm32-wasip2/release/mep.wasm",
@@ -51,8 +51,8 @@
     ],
     "accounts": {
       "label": {
-        "en": "Jira sites",
-        "fr": "Sites Jira"
+        "en": "Jira sites and Bitbucket",
+        "fr": "Sites Jira et Bitbucket"
       },
       "check": true,
       "fields": [
@@ -64,7 +64,8 @@
           },
           "kind": "host",
           "hint": {
-            "en": "company.atlassian.net"
+            "en": "company.atlassian.net for Jira, or api.bitbucket.org to follow the deployment pipeline",
+            "fr": "entreprise.atlassian.net pour Jira, ou api.bitbucket.org pour suivre le pipeline de déploiement"
           }
         },
         {
@@ -72,6 +73,10 @@
           "label": {
             "en": "Email",
             "fr": "E-mail"
+          },
+          "hint": {
+            "en": "Your Atlassian email",
+            "fr": "Votre e-mail Atlassian"
           }
         },
         {
@@ -82,17 +87,43 @@
           },
           "kind": "secret",
           "hint": {
-            "en": "Create API token (not “with scopes”)",
-            "fr": "Créer un jeton d’API (pas « avec des portées »)"
+            "en": "Jira: an API token (not “with scopes”). Bitbucket: an API token with scopes, app Bitbucket, with the scopes below.",
+            "fr": "Jira : un jeton d’API (pas « avec des portées »). Bitbucket : un jeton d’API avec des portées, application Bitbucket, avec les portées ci-dessous."
           },
-          "url": "https://id.atlassian.com/manage-profile/security/api-tokens"
+          "url": "https://id.atlassian.com/manage-profile/security/api-tokens",
+          "copy": [
+            "read:user:bitbucket",
+            "read:repository:bitbucket",
+            "read:pipeline:bitbucket"
+          ]
         }
       ]
     },
     "tools": [
       {
+        "name": "pipeline",
+        "description": "After the release pull request is merged into main: finds the Bitbucket Pipelines run of the merge commit and answers with its state (NOT_STARTED, PENDING, RUNNING, PAUSED, SUCCESSFUL, FAILED, ERROR, STOPPED or EXPIRED), its link and the state of each step, and shows it on the agent's row in Squadron. It answers at once: call it again to follow the run.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "The origin remote, as git remote get-url origin prints it, or workspace/repository."
+            },
+            "commit": {
+              "type": "string",
+              "description": "The merge commit on main, as git rev-parse origin/main prints it after git fetch."
+            }
+          },
+          "required": [
+            "repository",
+            "commit"
+          ]
+        }
+      },
+      {
         "name": "update_tickets",
-        "description": "After a production release is merged into main: adds the comment to each delivered Jira ticket, then, as set in the MEP panel for this project, moves it to the status that follows a release and assigns it to the project's PO. Call it once: a second call comments twice. Answers one line per ticket; FAILED marks what the user must fix in Jira.",
+        "description": "Once the deployment pipeline of a production release has succeeded: adds the comment to each delivered Jira ticket, then, as set in the MEP panel for this project, moves it to the status that follows a release and assigns it to the project's PO. Call it once: a second call comments twice. Answers one line per ticket; FAILED marks what the user must fix in Jira.",
         "input": {
           "type": "object",
           "properties": {

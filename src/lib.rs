@@ -5,7 +5,7 @@ use squadron_extension_api::{Account, Agent, Extension, Request, host, squadron_
 struct Mep;
 
 fn en() -> bool {
-    host::state_get("lang").as_deref() == Some("en")
+    !cfg!(test) && host::state_get("lang").as_deref() == Some("en")
 }
 
 macro_rules! t {
@@ -60,10 +60,24 @@ fn field(a: &Account, id: &str) -> String {
     a.fields.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone()).unwrap_or_default()
 }
 
+const BITBUCKET: &str = "api.bitbucket.org";
+
+fn is_bitbucket(a: &Account) -> bool {
+    field(a, "site") == BITBUCKET
+}
+
+fn jira_accounts() -> Vec<Account> {
+    host::accounts().into_iter().filter(|a| !is_bitbucket(a)).collect()
+}
+
 fn call(a: &Account, method: &str, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+    fetch(a, method, format!("https://{}/rest/api/{path}", field(a, "site")), body)
+}
+
+fn fetch(a: &Account, method: &str, url: String, body: Option<Value>) -> Result<(u16, Value), String> {
     let r = host::fetch(&Request {
         method: method.into(),
-        url: format!("https://{}/rest/api/{path}", field(a, "site")),
+        url,
         headers: vec![
             ("Authorization".into(), format!("Basic {{{{base64:{0}.email:{0}.token}}}}", a.id)),
             ("Content-Type".into(), "application/json".into()),
@@ -81,7 +95,7 @@ fn why(status: u16, body: &Value) -> String {
 }
 
 fn site(jira: &str) -> Result<Account, String> {
-    let accounts = host::accounts();
+    let accounts = jira_accounts();
     if accounts.is_empty() {
         return Err(t!(
             "Aucun compte Jira dans l’extension MEP\u{a0}: ajoutez le vôtre dans Réglages › Extensions › MEP.",
@@ -179,10 +193,97 @@ fn update_tickets(agent: &Agent, input: &str) -> Result<String, String> {
     Ok(keys.iter().map(|k| format!("{k}: {}", update(&a, k, comment, &c).join("; "))).collect::<Vec<_>>().join("\n"))
 }
 
+/// workspace/repository from an origin URL (ssh or https) or from `workspace/repository` itself; None off Bitbucket.
+fn repo(s: &str) -> Option<(String, String)> {
+    let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
+    let path = match s.find("bitbucket.org") {
+        Some(i) => s[i + "bitbucket.org".len()..].trim_start_matches([':', '/']),
+        None if s.contains("://") || s.contains('@') => return None,
+        None => s,
+    };
+    let (ws, slug) = path.split_once('/')?;
+    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    (ok(ws) && ok(slug)).then(|| (ws.to_string(), slug.to_string()))
+}
+
+/// RUNNING, PAUSED, or the result of a finished run or step (SUCCESSFUL, FAILED, ERROR, STOPPED, NOT_RUN…).
+fn state(s: &Value) -> String {
+    match s["name"].as_str().unwrap_or_default() {
+        "COMPLETED" => s["result"]["name"].as_str().unwrap_or("COMPLETED").to_string(),
+        _ if s["stage"]["name"] == "PAUSED" => "PAUSED".into(),
+        "PENDING" | "READY" => "PENDING".into(),
+        _ => "RUNNING".into(),
+    }
+}
+
+/// The text for the agent, and the chip for the user.
+fn report(ws: &str, slug: &str, run: &Value, steps: &Value) -> (String, Value) {
+    let status = state(&run["state"]);
+    let n = run["build_number"].as_u64().unwrap_or_default();
+    let url = format!("https://bitbucket.org/{ws}/{slug}/pipelines/results/{n}");
+    let steps: Vec<(String, String)> = steps["values"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("?").to_string(), state(&s["state"]))).collect();
+    let current = steps.iter().find(|(_, s)| !matches!(s.as_str(), "SUCCESSFUL" | "PENDING" | "NOT_RUN")).map(|(name, _)| name.clone()).unwrap_or_default();
+    let commit: String = run["target"]["commit"]["hash"].as_str().unwrap_or_default().chars().take(7).collect();
+    let mut text = format!("Pipeline #{n} of {ws}/{slug} on {} ({commit}): {status}\n{url}", run["target"]["ref_name"].as_str().unwrap_or("?"));
+    if !steps.is_empty() {
+        text += "\nSteps:";
+        for (name, s) in &steps {
+            text += &format!("\n- {name}: {s}");
+        }
+    }
+    let (word, tone) = match status.as_str() {
+        "SUCCESSFUL" => (t!("réussi", "succeeded"), "ok"),
+        "RUNNING" | "PENDING" => (t!("en cours", "running"), "info"),
+        "PAUSED" => (t!("en attente d’un déclenchement manuel", "waiting for a manual trigger"), "info"),
+        _ => (t!("en échec", "failed"), "err"),
+    };
+    let title = if current.is_empty() { t!("Déploiement {}", "Deployment {}", word) } else { t!("Déploiement {} · {}", "Deployment {} · {}", word, current) };
+    (text, json!({ "key": t!("Déploiement #{}", "Deployment #{}", n), "title": title, "url": url, "tone": tone }))
+}
+
+fn bitbucket_error(status: u16) -> String {
+    match status {
+        401 => t!("Bitbucket refuse l’e-mail et le jeton du compte api.bitbucket.org de l’extension MEP.", "Bitbucket refused the email and token of the api.bitbucket.org account of the Production release extension."),
+        403 => t!("Le jeton Bitbucket n’a pas le droit read:pipeline:bitbucket.", "The Bitbucket token lacks the read:pipeline:bitbucket scope."),
+        404 => t!("Bitbucket ne trouve pas ce dépôt avec le compte de l’extension MEP.", "Bitbucket does not find this repository with the account of the Production release extension."),
+        s => format!("Bitbucket {s}"),
+    }
+}
+
+fn pipeline(agent: &Agent, input: &str) -> Result<String, String> {
+    let input: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let (ws, slug) = repo(input["repository"].as_str().unwrap_or_default()).ok_or("Give the origin URL of a Bitbucket repository, or workspace/repository: only Bitbucket Pipelines can be followed.")?;
+    let commit = input["commit"].as_str().unwrap_or_default().trim().to_lowercase();
+    if commit.len() < 7 || commit.len() > 40 || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Give the merge commit, as git rev-parse prints it.".into());
+    }
+    let list = format!("https://bitbucket.org/{ws}/{slug}/pipelines");
+    let a = host::accounts().into_iter().find(is_bitbucket).ok_or_else(|| {
+        t!(
+            "Aucun compte Bitbucket dans l’extension MEP\u{a0}: ajoutez-en un, serveur api.bitbucket.org, dans Réglages › Extensions › MEP. Les pipelines\u{a0}: {}",
+            "No Bitbucket account in the Production release extension: add one, server api.bitbucket.org, in Settings › Extensions › Production release. The pipelines: {}",
+            list
+        )
+    })?;
+    let base = format!("https://{BITBUCKET}/2.0/repositories/{ws}/{slug}/pipelines");
+    let (s, runs) = fetch(&a, "GET", format!("{base}?sort=-created_on&pagelen=30"), None)?;
+    if s != 200 {
+        return Err(format!("{} {list}", bitbucket_error(s)));
+    }
+    let Some(run) = runs["values"].as_array().into_iter().flatten().find(|r| r["target"]["commit"]["hash"].as_str().is_some_and(|h| h.starts_with(&commit))) else {
+        host::set_agent_chips(&agent.id, &json!([{ "key": t!("Déploiement", "Deployment"), "title": t!("En attente du pipeline de {}", "Waiting for the pipeline of {}", &commit[..7]), "url": list, "tone": "info" }]).to_string());
+        return Ok(format!("NOT_STARTED: no pipeline for {commit} in {ws}/{slug} yet. Bitbucket starts it within a minute of the push.\n{list}"));
+    };
+    let (s, steps) = fetch(&a, "GET", format!("{base}/{}/steps?pagelen=100", encode(run["uuid"].as_str().unwrap_or_default())), None)?;
+    let (text, chip) = report(&ws, &slug, run, if s == 200 { &steps } else { &Value::Null });
+    host::set_agent_chips(&agent.id, &json!([chip]).to_string());
+    Ok(text)
+}
+
 const PROCESS: &str = include_str!("process.md");
 
 fn view(c: &Config, warning: &str) -> Value {
-    json!({ "type": "config", "jira": c.jira, "status": c.status, "done": c.done, "po": c.po, "po_name": c.po_name, "accounts": host::accounts().len(), "warning": warning, "jql": jql(c) })
+    json!({ "type": "config", "jira": c.jira, "status": c.status, "done": c.done, "po": c.po, "po_name": c.po_name, "accounts": jira_accounts().len(), "bitbucket": host::accounts().iter().any(is_bitbucket), "warning": warning, "jql": jql(c) })
 }
 
 fn store(project: &str, m: &Value) -> Result<(Config, String), String> {
@@ -219,8 +320,8 @@ fn prepare(agent: &Agent, c: &Config) -> Result<(), String> {
             q
         ),
         "goal": t!(
-            "La PR release → main est mergée, les tickets Jira sont mis à jour, le tag release/AAAAMMJJ_HHmm est posé sur main, les branches livrées sont supprimées et main est mergée dans staging.",
-            "The release → main pull request is merged, the Jira tickets are updated, the release/YYYYMMDD_HHmm tag is on main, the delivered branches are deleted and main is merged into staging."
+            "La PR release → main est mergée, son pipeline de déploiement a réussi, puis les tickets Jira sont mis à jour, le tag release/AAAAMMJJ_HHmm est posé sur main, les branches livrées sont supprimées et main est mergée dans staging.",
+            "The release → main pull request is merged, its deployment pipeline succeeded, then the Jira tickets are updated, the release/YYYYMMDD_HHmm tag is on main, the delivered branches are deleted and main is merged into staging."
         ),
         "context": PROCESS.replace("{jql}", &q),
     });
@@ -270,11 +371,25 @@ impl Extension for Mep {
         let agent = agent.ok_or("No agent called this tool.")?;
         match name.as_str() {
             "update_tickets" => update_tickets(&agent, &input),
+            "pipeline" => pipeline(&agent, &input),
             _ => Err(format!("Unknown tool {name}.")),
         }
     }
 
     fn check_account(a: Account) -> Result<String, String> {
+        if field(&a, "site") == "bitbucket.org" {
+            return Err(json!({ "title": { "en": "Use api.bitbucket.org", "fr": "Indiquez api.bitbucket.org" }, "detail": { "en": "Bitbucket's API is on api.bitbucket.org.", "fr": "L’API de Bitbucket est sur api.bitbucket.org." }, "field": "site" }).to_string());
+        }
+        if is_bitbucket(&a) {
+            let (s, me) = fetch(&a, "GET", format!("https://{BITBUCKET}/2.0/user"), None)?;
+            let name = me["display_name"].as_str().unwrap_or("?");
+            return match s {
+                200 => Ok(json!({ "text": { "en": format!("Connected to Bitbucket as {name}"), "fr": format!("Connecté à Bitbucket en tant que {name}") } }).to_string()),
+                401 => Err(json!({ "title": { "en": "Bitbucket refused this email and token", "fr": "Bitbucket refuse cet e-mail et ce jeton" }, "detail": { "en": "Use your Atlassian email and an API token with scopes, for Bitbucket.", "fr": "Indiquez votre e-mail Atlassian et un jeton d’API avec des portées, pour Bitbucket." }, "field": "token" }).to_string()),
+                403 => Err(json!({ "title": { "en": "The token lacks a scope", "fr": "Il manque une portée au jeton" }, "detail": { "en": "Give it read:user:bitbucket, read:repository:bitbucket and read:pipeline:bitbucket.", "fr": "Donnez-lui read:user:bitbucket, read:repository:bitbucket et read:pipeline:bitbucket." }, "field": "token" }).to_string()),
+                s => Err(format!("Bitbucket answered {s}.")),
+            };
+        }
         let (s, me) = call(&a, "GET", "3/myself", None)?;
         let name = me["displayName"].as_str().unwrap_or("?");
         match s {
@@ -314,7 +429,44 @@ mod tests {
 
     #[test]
     fn the_procedure_takes_the_jql_and_the_tool() {
-        assert!(PROCESS.contains("{jql}") && PROCESS.contains("mep_update_tickets"));
+        assert!(PROCESS.contains("{jql}") && PROCESS.contains("mep_update_tickets") && PROCESS.contains("mep_pipeline"));
+        assert!(PROCESS.find("mep_pipeline") < PROCESS.find("Call the `mep_update_tickets`"), "Jira is updated only after the deployment");
+    }
+
+    #[test]
+    fn reads_the_bitbucket_repository() {
+        let gbb = Some(("akki-team".to_string(), "gbb".to_string()));
+        assert_eq!(repo("git@ssh.bitbucket.org:akki-team/gbb.git"), gbb);
+        assert_eq!(repo("git@bitbucket.org:akki-team/gbb.git\n"), gbb);
+        assert_eq!(repo("https://someone@bitbucket.org/akki-team/gbb.git"), gbb);
+        assert_eq!(repo("https://bitbucket.org/akki-team/gbb/"), gbb);
+        assert_eq!(repo("akki-team/gbb"), gbb);
+        assert_eq!(repo("git@github.com:akki-team/gbb.git"), None);
+        assert_eq!(repo("akki-team/gbb/../x"), None);
+        assert_eq!(repo("akki-team"), None);
+    }
+
+    #[test]
+    fn reports_the_run() {
+        let run = |state: Value| json!({ "uuid": "{1}", "build_number": 482, "state": state, "target": { "ref_name": "main", "commit": { "hash": "bf977344aa" } } });
+        let steps = json!({ "values": [
+            { "name": "Build php", "state": { "name": "COMPLETED", "result": { "name": "SUCCESSFUL" } } },
+            { "name": "Production", "state": { "name": "IN_PROGRESS", "stage": { "name": "RUNNING" } } },
+            { "name": "Sentry Finalize", "state": { "name": "PENDING" } }
+        ] });
+        let (text, chip) = report("akki-team", "gbb", &run(json!({ "name": "IN_PROGRESS", "stage": { "name": "RUNNING" } })), &steps);
+        assert!(text.starts_with("Pipeline #482 of akki-team/gbb on main (bf97734): RUNNING\nhttps://bitbucket.org/akki-team/gbb/pipelines/results/482"), "{text}");
+        assert!(text.contains("- Production: RUNNING") && text.contains("- Sentry Finalize: PENDING"));
+        assert_eq!((chip["tone"].as_str(), chip["url"].as_str()), (Some("info"), Some("https://bitbucket.org/akki-team/gbb/pipelines/results/482")));
+        assert!(chip["title"].as_str().unwrap().ends_with("Production"));
+        let failed = json!({ "values": [{ "name": "Production", "state": { "name": "COMPLETED", "result": { "name": "FAILED" } } }] });
+        let (text, chip) = report("akki-team", "gbb", &run(json!({ "name": "COMPLETED", "result": { "name": "FAILED" } })), &failed);
+        assert!(text.contains("): FAILED") && text.contains("- Production: FAILED"));
+        assert_eq!(chip["tone"], "err");
+        let (text, chip) = report("akki-team", "gbb", &run(json!({ "name": "COMPLETED", "result": { "name": "SUCCESSFUL" } })), &Value::Null);
+        assert!(text.ends_with("): SUCCESSFUL\nhttps://bitbucket.org/akki-team/gbb/pipelines/results/482"));
+        assert_eq!(chip["tone"], "ok");
+        assert_eq!(state(&json!({ "name": "IN_PROGRESS", "stage": { "name": "PAUSED" } })), "PAUSED");
     }
 
     #[test]

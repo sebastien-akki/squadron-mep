@@ -1,3 +1,9 @@
+## 0.2.0 · 2026-11-30
+
+- After your merge, the agent follows the Bitbucket deployment pipeline: it gives you its link, shows the run on its row in Squadron, and tells you when the running step changes.
+- Jira is updated, and main tagged and cleaned, only once the deployment has succeeded. If it fails, the agent shows you the failed step and waits for you.
+- A Bitbucket account (server api.bitbucket.org, read-only API token) joins the Jira sites in Settings › Extensions › Production release.
+
 ## 0.1.0 · 2026-11-27
 
 - First version: for each project, its Jira key and the status that means ready for production.

@@ -1,3 +1,9 @@
+## 0.2.0 · 2026-11-30
+
+- Après votre merge, l’agent suit le pipeline de déploiement Bitbucket : il vous en donne le lien, montre son avancée sur sa ligne dans Squadron et vous prévient quand l’étape en cours change.
+- Jira n’est mis à jour, et main taguée et nettoyée, qu’une fois le déploiement réussi. S’il échoue, l’agent vous montre l’étape en échec et attend votre décision.
+- Un compte Bitbucket (serveur api.bitbucket.org, jeton d’API en lecture seule) s’ajoute aux sites Jira dans Réglages › Extensions › MEP.
+
 ## 0.1.0 · 2026-11-27
 
 - Première version : pour chaque projet, sa clé Jira et le statut qui veut dire bon pour la MEP.
