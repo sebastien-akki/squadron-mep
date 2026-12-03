@@ -1,3 +1,8 @@
+## 0.3.0 · 2026-12-03
+
+- Deployment specifics: a free text per project in the Production release panel, for what its release needs beyond the procedure, such as a manual step after the pipeline or checks before Jira.
+- The agent gets it with the procedure and follows it first where it adds to it: when it sets conditions after the pipeline succeeded, the Jira update, the tag and the cleanup wait for them. Left empty, nothing changes.
+
 ## 0.2.0 · 2026-11-30
 
 - After your merge, the agent follows the Bitbucket deployment pipeline: it gives you its link, shows the run on its row in Squadron, and tells you when the running step changes.

@@ -18,6 +18,8 @@ const T = fr
       po: 'PO du projet',
       poHint: 'Nom ou e-mail',
       poName: (n) => `Réaffectés à ${n}`,
+      specifics: 'Spécificités de déploiement',
+      specificsHint: 'Étapes ou conditions propres à ce projet, données à l’agent avec la procédure : elles priment sur elle là où elles la complètent. Par exemple : après le pipeline, attendre que je confirme le déploiement avant de mettre à jour Jira.',
       noAccount: 'Pour mettre à jour Jira, ajoutez votre compte dans Réglages › Extensions › MEP.',
       noBitbucket: 'Pour suivre le pipeline de déploiement, ajoutez un compte Bitbucket (serveur api.bitbucket.org) dans Réglages › Extensions › MEP.',
       prepare: 'Préparer la MEP',
@@ -39,6 +41,8 @@ const T = fr
       po: 'Product owner of the project',
       poHint: 'Name or e-mail',
       poName: (n) => `Assigned to ${n}`,
+      specifics: 'Deployment specifics',
+      specificsHint: 'Steps or conditions of this project, given to the agent with the procedure: they take precedence over it where they add to it. For example: after the pipeline, wait for me to confirm the deployment before updating Jira.',
       noAccount: 'To update Jira, add your account in Settings › Extensions › Production release.',
       noBitbucket: 'To follow the deployment pipeline, add a Bitbucket account (server api.bitbucket.org) in Settings › Extensions › Production release.',
       prepare: 'Prepare the release',
@@ -60,13 +64,15 @@ function h(tag, props = {}, ...children) {
   return el
 }
 
-const values = () => ({ jira: jira.value, status: status.value, done: done.value, po: po.value })
+const values = () => ({ jira: jira.value, status: status.value, done: done.value, po: po.value, specifics: specifics.value })
 const save = () => send('save', values())
 const input = (id, placeholder) => h('input', { id, placeholder, onchange: save, oninput: () => ready() })
 const jira = h('input', { id: 'jira', placeholder: T.jiraHint, autocapitalize: 'characters', onchange: save, oninput: () => ready() })
 const status = input('status', T.statusHint)
 const done = input('done', T.doneHint)
 const po = input('po', T.poHint)
+let typing
+const specifics = h('textarea', { id: 'specifics', rows: 14, oninput: () => { clearTimeout(typing); typing = setTimeout(save, 400) } })
 const poName = h('span', { className: 'hint muted' })
 const account = h('p', { className: 'hint' })
 const query = h('div', { className: 'query' })
@@ -75,7 +81,7 @@ const ready = () => (button.disabled = !(jira.value.trim() && status.value.trim(
 const loading = h('span', { className: 'status muted', role: 'status' }, T.loading)
 const error = h('p', { className: 'error', role: 'alert' })
 const note = h('p', { className: 'hint' })
-const form = h('div', { className: 'form', hidden: true }, h('label', {}, T.jira, jira), h('label', {}, T.status, status), query, h('p', { className: 'hint muted' }, T.after), h('label', {}, T.done, done), h('label', {}, T.po, po, poName), account, h('div', { className: 'bar' }, button))
+const form = h('div', { className: 'form', hidden: true }, h('label', {}, T.jira, jira), h('label', {}, T.status, status), query, h('p', { className: 'hint muted' }, T.after), h('label', {}, T.done, done), h('label', {}, T.po, po, poName), h('label', {}, T.specifics, h('span', { className: 'hint muted' }, T.specificsHint), specifics), account, h('div', { className: 'bar' }, button))
 
 document.getElementById('app').append(h('header', { className: 'bar' }, h('strong', {}, T.title), loading), form, error, note, h('p', { className: 'hint muted' }, T.how))
 
@@ -85,6 +91,7 @@ function show(d) {
     status.value = d.status
     done.value = d.done
     po.value = d.po
+    specifics.value = d.specifics
     form.hidden = false
     loading.textContent = ''
   }
@@ -103,7 +110,7 @@ squadron.on((msg) => {
   } else if (msg.type === 'error') {
     error.textContent = msg.message
     query.replaceChildren()
-    if (form.hidden) show({ jira: '', status: '', done: '', po: '', jql: '', accounts: 1, bitbucket: true })
+    if (form.hidden) show({ jira: '', status: '', done: '', po: '', specifics: '', jql: '', accounts: 1, bitbucket: true })
   }
 })
 

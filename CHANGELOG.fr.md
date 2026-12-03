@@ -1,3 +1,8 @@
+## 0.3.0 · 2026-12-03
+
+- Spécificités de déploiement : un texte libre par projet dans le panneau MEP, pour ce que sa mise en production demande en plus de la procédure, comme une étape manuelle après le pipeline ou des vérifications avant Jira.
+- L’agent le reçoit avec la procédure et le suit en priorité là où il la complète : s’il pose des conditions après la réussite du pipeline, la mise à jour Jira, le tag et le nettoyage les attendent. Laissé vide, rien ne change.
+
 ## 0.2.0 · 2026-11-30
 
 - Après votre merge, l’agent suit le pipeline de déploiement Bitbucket : il vous en donne le lien, montre son avancée sur sa ligne dans Squadron et vous prévient quand l’étape en cours change.

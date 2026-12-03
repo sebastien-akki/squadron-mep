@@ -12,6 +12,8 @@ Prepares a production release of a Squadron project with a merge-based git flow:
 
   Optionally, for the Jira update after the release: the status the tickets go to, and the product owner they are assigned to (name or e-mail, looked up in Jira when you enter it).
 
+  Optionally too, **Deployment specifics**: free text for what this project's release needs beyond the procedure, such as a manual step after the pipeline or checks before Jira. The agent gets it after the procedure, in a block of its own, and it takes precedence where it adds to the procedure: when it sets conditions after the pipeline succeeded, the Jira update, the tag and the cleanup wait for them. Left empty, the agent gets the procedure as is.
+
 - **Prepare the release** opens New agent. The agent:
   1. searches Jira with the `jira_search` tool of the Jira extension, checks that each `feature/<ticket>` exists on `origin` and is already in `staging`, shows you the list and waits for your go (you can drop tickets);
   2. creates `release/YYYYMMDD_HHmm` from `origin/main`, merges each feature with `--no-ff`, resolves conflicts with you, pushes;
@@ -36,6 +38,12 @@ No program and no other host. It keeps each project's settings in its state. The
 rustup target add wasm32-wasip2
 cargo test
 cargo build --release --target wasm32-wasip2
+```
+
+The panel test runs the page in Chromium with a fake `window.squadron`; it needs `playwright-core` and its Chromium:
+
+```sh
+NODE_PATH=<folder holding playwright-core> node tests/panel.mjs
 ```
 
 Then in Squadron: Settings › Extensions › Add an extension › A folder on this computer.
