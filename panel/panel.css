@@ -81,3 +81,7 @@ pre {
   font-family: var(--mono);
   text-transform: uppercase;
 }
+
+textarea {
+  resize: vertical;
+}

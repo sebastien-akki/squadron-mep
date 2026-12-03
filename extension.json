@@ -1,6 +1,6 @@
 {
   "id": "mep",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "api": 1,
   "squadron": ">=0.59.0",
   "name": {
