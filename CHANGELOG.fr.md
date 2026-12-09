@@ -1,3 +1,7 @@
+## 0.4.1 · 2026-12-09
+
+- Le panneau MEP suit la langue choisie dans Squadron (Réglages › Préférences), depuis Squadron 0.86. Avant, il garde la langue de votre système.
+
 ## 0.4.0 · 2026-12-09
 
 - Le panneau MEP est refait sur une seule feuille : les champs à gauche, les spécificités de déploiement à droite, et Préparer la MEP toujours visible en bas (Ctrl ↵).

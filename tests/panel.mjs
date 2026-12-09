@@ -7,7 +7,8 @@ const { chromium } = createRequire(import.meta.url)('playwright-core')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const shots = process.env.SHOTS
 
-function fake({ specifics, list }) {
+function fake({ specifics, list, language }) {
+  let lang = null
   const jql = 'project = DEMO AND status = "Validé" AND assignee = currentUser()'
   let extra = []
   const people = [
@@ -48,6 +49,10 @@ function fake({ specifics, list }) {
   window.sent = []
   window.emit = (m) => listeners.forEach((l) => l(m))
   window.squadron = {
+    get lang() {
+      return lang
+    },
+    language: language && ((speak) => setTimeout(() => speak((lang = language)), 30)),
     on: (l) => listeners.push(l),
     send: (m) => {
       window.sent.push(m)
@@ -64,10 +69,12 @@ async function open(locale, setup) {
   const ctx = await browser.newContext({ viewport: { width: 760, height: 900 }, locale })
   await ctx.route('http://panel.test/**', (route) => {
     const path = new URL(route.request().url()).pathname
+    if (path === '/index.html') page.loads++
     const file = path === '/_squadron/kit.css' ? `${root}tests/kit.css` : `${root}panel${path}`
     route.fulfill({ body: readFileSync(file), contentType: file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'text/html' })
   })
   const page = await ctx.newPage()
+  page.loads = 0
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(fake, setup)
   await page.goto('http://panel.test/index.html')
@@ -134,6 +141,14 @@ try {
     mkdirSync(shots, { recursive: true })
     await page.screenshot({ path: `${shots}/mep.png`, fullPage: true })
   }
+
+  const switched = await open('fr-FR', { specifics: '', list: jira, language: 'en' })
+  await switched.waitForFunction(() => location.hash === '#en' && document.documentElement.lang === 'en')
+  await switched.getByLabel('Deployment specifics').waitFor()
+  await switched.locator('#jira:not([disabled])').waitFor()
+  assert.equal((await last(switched, 'ready')).lang, 'en')
+  await switched.waitForTimeout(300)
+  assert.equal(switched.loads, 2, 'one reload into Squadron’s language, no loop')
 
   const empty = await open('en-US', { specifics: '', list: jira })
   assert.equal(await empty.getByLabel('Deployment specifics').inputValue(), '')

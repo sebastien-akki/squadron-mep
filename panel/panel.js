@@ -1,6 +1,13 @@
 const me = Math.random().toString(36).slice(2)
-const lang = [...(navigator.languages ?? []), navigator.language, 'en'].map((l) => (l || '').slice(0, 2).toLowerCase()).find((l) => l === 'en' || l === 'fr')
+const known = (l) => (l === 'en' || l === 'fr' ? l : null)
+const lang = known(squadron.lang) || known(location.hash.slice(1)) || [...(navigator.languages ?? []), navigator.language, 'en'].map((l) => known((l || '').slice(0, 2).toLowerCase())).find(Boolean)
 document.documentElement.lang = lang
+// squadron.lang only comes after the page loaded: reload once in Squadron's language, kept in the hash so it never loops.
+squadron.language?.((l) => {
+  if (!known(l) || l === lang) return
+  location.hash = l
+  location.reload()
+})
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 const T =
