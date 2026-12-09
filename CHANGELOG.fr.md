@@ -1,3 +1,13 @@
+## 0.4.0 · 2026-12-09
+
+- Le panneau MEP est refait sur une seule feuille : les champs à gauche, les spécificités de déploiement à droite, et Préparer la MEP toujours visible en bas (Ctrl ↵).
+- Les tickets de la MEP sont listés dans le panneau, avec leur titre et un lien vers Jira. Ajoutez un ticket hors de la requête par sa clé, ou retirez un ticket ajouté : l’agent les reçoit avec les autres.
+- Quand plusieurs personnes correspondent au PO, un bouton par personne permet de choisir la bonne.
+- Un tableau montre ce que l’agent fera avec ces réglages, mis à jour à la frappe, et l’état d’enregistrement s’affiche à côté du bouton (Ctrl S enregistre, Échap annule un champ).
+- Ajoutez votre compte Jira ou Bitbucket depuis le panneau : le bouton ouvre son formulaire dans les Réglages.
+- Le panneau et ses messages suivent votre langue ; ce que reçoit l’agent est en anglais.
+- Demande Squadron 0.73.0 ou plus récent.
+
 ## 0.3.0 · 2026-12-03
 
 - Spécificités de déploiement : un texte libre par projet dans le panneau MEP, pour ce que sa mise en production demande en plus de la procédure, comme une étape manuelle après le pipeline ou des vérifications avant Jira.

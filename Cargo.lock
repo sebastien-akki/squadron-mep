@@ -96,7 +96,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mep"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -182,8 +182,8 @@ dependencies = [
 
 [[package]]
 name = "squadron_extension_api"
-version = "1.15.0"
-source = "git+https://github.com/Jgrasp/squadron-extensions#f9271ab4f6e2979368633a1be6960fb276efec62"
+version = "1.20.0"
+source = "git+https://github.com/akki-team/squadron-extensions?rev=4f659eac44ba7d3324d62940c803429f749f1f80#4f659eac44ba7d3324d62940c803429f749f1f80"
 dependencies = [
  "serde",
  "serde_json",

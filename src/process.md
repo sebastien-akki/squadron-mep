@@ -5,6 +5,7 @@ Shared branches (feature/*, staging, main) are only entered by merge or by a "Me
    - Run `git status`: if the working copy has uncommitted changes, tell the user and wait before switching branches.
    - `git fetch origin --prune`.
    - Search Jira with the `jira_search` tool: `{jql}`
+   - Add the tickets the user added by hand, when the first message names some: they go through the same checks.
    - For each ticket, check that `origin/feature/<ticket>` exists, and whether it is already entirely in staging: `git merge-base --is-ancestor origin/feature/<ticket> origin/staging`. A feature with commits that are not in staging was not tested in recette as it is.
    - A ticket withdrawn from recette keeps its commits in staging after the revert: `git log --oneline --first-parent origin/staging | grep -i "<ticket>"`, and when the most recent of these lines is the merge of `revert/<ticket>`, the ticket is not in recette any more.
    - Show the user one line per ticket: key, title, branch found or not, in staging or not, withdrawn or not. Wait for their go; they may drop tickets. Never go on without it.
