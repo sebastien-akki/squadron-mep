@@ -12,6 +12,8 @@ Prepares a production release of a Squadron project with a merge-based git flow:
 
   Optionally, for the Jira update after the release: the status the tickets go to, and the product owner they are assigned to (name or e-mail, looked up in Jira when you enter it).
 
+  The panel lists the tickets this query finds, with a link to each in Jira. You can add a ticket outside the query by its key, and remove it: the agent gets the added tickets with the others, and they are cleared once the agent starts. When several people match the product owner, the panel shows one button per person.
+
   Optionally too, **Deployment specifics**: free text for what this project's release needs beyond the procedure, such as a manual step after the pipeline or checks before Jira. The agent gets it after the procedure, in a block of its own, and it takes precedence where it adds to the procedure: when it sets conditions after the pipeline succeeded, the Jira update, the tag and the cleanup wait for them. Left empty, the agent gets the procedure as is.
 
 - **Prepare the release** opens New agent. The agent:
@@ -26,7 +28,7 @@ Prepares a production release of a Squadron project with a merge-based git flow:
 
 ## What it asks Squadron for
 
-- **A Jira account** of its own (site, e-mail, API token), in Settings › Extensions › Production release, for the update after the release and to find the PO. The token stays in Squadron's keyring; requests only go to that site. Without it, the release works and the agent tells you to update Jira yourself.
+- **A Jira account** of its own (site, e-mail, API token), in Settings › Extensions › Production release, to list the tickets of the release, find the PO and update the tickets after the release. The token stays in Squadron's keyring; requests only go to that site. Without it, the release works and the agent tells you to update Jira yourself.
 - **A Bitbucket account**, to follow the deployment pipeline: server `api.bitbucket.org`, your Atlassian e-mail and an API token with scopes for Bitbucket (`read:user:bitbucket`, `read:repository:bitbucket`, `read:pipeline:bitbucket`), read only. Without it, the agent asks you to tell it when the deployment has succeeded.
 - **The tools `mep_pipeline` and `mep_update_tickets`** for agents, which Claude Code asks you to allow at each call.
 

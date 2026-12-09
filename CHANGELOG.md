@@ -1,3 +1,13 @@
+## 0.4.0 · 2026-12-09
+
+- The Production release panel is redone on one sheet: the fields on the left, the deployment specifics on the right, and Prepare the release always in view at the bottom (Ctrl ↵).
+- The tickets of the release are listed in the panel, with their title and a link to Jira. Add a ticket outside the query by its key, or remove one you added: the agent gets them with the others.
+- When several people match the product owner, one button per person picks the right one.
+- A table shows what the agent will do with this setup, updated as you type, and the save state shows next to the button (Ctrl S saves, Esc undoes a field).
+- Add your Jira or Bitbucket account from the panel: the button opens its form in Settings.
+- The panel and its messages follow your language; what the agent receives is in English.
+- Needs Squadron 0.73.0 or later.
+
 ## 0.3.0 · 2026-12-03
 
 - Deployment specifics: a free text per project in the Production release panel, for what its release needs beyond the procedure, such as a manual step after the pipeline or checks before Jira.

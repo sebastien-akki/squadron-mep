@@ -4,13 +4,13 @@ use squadron_extension_api::{Account, Agent, Extension, Request, host, squadron_
 
 struct Mep;
 
-fn en() -> bool {
-    !cfg!(test) && host::state_get("lang").as_deref() == Some("en")
+fn fr() -> bool {
+    !cfg!(test) && host::state_get("lang").as_deref() == Some("fr")
 }
 
 macro_rules! t {
     ($fr:literal, $en:literal $(, $a:expr)*) => {
-        if en() { format!($en $(, $a)*) } else { format!($fr $(, $a)*) }
+        if fr() { format!($fr $(, $a)*) } else { format!($en $(, $a)*) }
     };
 }
 
@@ -24,6 +24,7 @@ struct Config {
     po_id: String,
     po_name: String,
     specifics: String,
+    extra: Vec<String>,
 }
 
 fn config(project: &str) -> Config {
@@ -95,42 +96,44 @@ fn why(status: u16, body: &Value) -> String {
     if m.is_empty() { format!("Jira {status}") } else { format!("Jira {status}: {}", m.join(" ")) }
 }
 
-fn site(jira: &str) -> Result<Account, String> {
+fn site(jira: &str, panel: bool) -> Result<Account, String> {
+    let fr = panel && fr();
     let accounts = jira_accounts();
     if accounts.is_empty() {
-        return Err(t!(
-            "Aucun compte Jira dans l’extension MEP\u{a0}: ajoutez le vôtre dans Réglages › Extensions › MEP.",
-            "No Jira account in the Production release extension: add yours in Settings › Extensions › Production release."
-        ));
+        return Err(if fr {
+            "Aucun compte Jira dans l’extension MEP.".into()
+        } else {
+            "No Jira account in the Production release extension: the user adds one in Settings › Extensions › Production release.".into()
+        });
     }
-    accounts
-        .into_iter()
-        .find(|a| matches!(call(a, "GET", &format!("3/project/{jira}"), None), Ok((200, _))))
-        .ok_or_else(|| t!("Le projet Jira {} est introuvable avec les comptes de l’extension MEP.", "Jira project {} not found with the accounts of the Production release extension.", jira))
+    accounts.into_iter().find(|a| matches!(call(a, "GET", &format!("3/project/{jira}"), None), Ok((200, _)))).ok_or_else(|| {
+        if fr { format!("Le projet Jira {jira} est introuvable avec les comptes de l’extension MEP.") } else { format!("Jira project {jira} not found with the accounts of the Production release extension.") }
+    })
 }
 
-fn pick(users: &Value, q: &str) -> Result<(String, String), Vec<String>> {
+fn pick(users: &Value, q: &str) -> Result<(String, String), Vec<Value>> {
     let users: Vec<&Value> = users.as_array().into_iter().flatten().filter(|u| u["active"].as_bool() != Some(false) && u["accountType"].as_str().unwrap_or("atlassian") == "atlassian").collect();
     let found = match users.iter().find(|u| same(&u["displayName"], q) || same(&u["emailAddress"], q)) {
         Some(u) => *u,
         None if users.len() == 1 => users[0],
-        None => return Err(users.iter().filter_map(|u| u["displayName"].as_str().map(String::from)).collect()),
+        None => return Err(users.iter().map(|u| json!({ "id": u["accountId"], "name": u["displayName"], "email": u["emailAddress"] })).collect()),
     };
     Ok((found["accountId"].as_str().unwrap_or_default().into(), found["displayName"].as_str().unwrap_or_default().into()))
 }
 
-fn find_po(jira: &str, q: &str) -> Result<(String, String), String> {
-    let a = site(jira)?;
-    let (s, users) = call(&a, "GET", &format!("3/user/assignable/search?project={jira}&query={}&maxResults=20", encode(q)), None)?;
+fn find_po(jira: &str, q: &str) -> Result<(String, String), (String, Vec<Value>)> {
+    let a = site(jira, true).map_err(|e| (e, vec![]))?;
+    let (s, users) = call(&a, "GET", &format!("3/user/assignable/search?project={jira}&query={}&maxResults=20", encode(q)), None).map_err(|e| (e, vec![]))?;
     if s != 200 {
-        return Err(why(s, &users));
+        return Err((why(s, &users), vec![]));
     }
-    pick(&users, q).map_err(|names| {
-        if names.is_empty() {
+    pick(&users, q).map_err(|people| {
+        let text = if people.is_empty() {
             t!("Personne d’assignable dans {} ne correspond à «\u{202f}{}\u{202f}».", "Nobody assignable in {} matches “{}”.", jira, q)
         } else {
-            t!("Plusieurs personnes correspondent à «\u{202f}{}\u{202f}»\u{a0}: {}. Indiquez le nom complet ou l’e-mail.", "Several people match “{}”: {}. Enter the full name or the e-mail.", q, names.join(", "))
-        }
+            t!("{} personnes correspondent à «\u{202f}{}\u{202f}». Laquelle est le PO\u{a0}?", "{} people match “{}”. Which one is the product owner?", people.len(), q)
+        };
+        (text, people)
     })
 }
 
@@ -190,11 +193,10 @@ fn update_tickets(agent: &Agent, input: &str) -> Result<String, String> {
         return Err(format!("{k} is not a Jira ticket key."));
     }
     let comment = input["comment"].as_str().unwrap_or_default().trim();
-    let a = site(&c.jira)?;
+    let a = site(&c.jira, false)?;
     Ok(keys.iter().map(|k| format!("{k}: {}", update(&a, k, comment, &c).join("; "))).collect::<Vec<_>>().join("\n"))
 }
 
-/// workspace/repository from an origin URL (ssh or https) or from `workspace/repository` itself; None off Bitbucket.
 fn repo(s: &str) -> Option<(String, String)> {
     let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
     let path = match s.find("bitbucket.org") {
@@ -207,7 +209,6 @@ fn repo(s: &str) -> Option<(String, String)> {
     (ok(ws) && ok(slug)).then(|| (ws.to_string(), slug.to_string()))
 }
 
-/// RUNNING, PAUSED, or the result of a finished run or step (SUCCESSFUL, FAILED, ERROR, STOPPED, NOT_RUN…).
 fn state(s: &Value) -> String {
     match s["name"].as_str().unwrap_or_default() {
         "COMPLETED" => s["result"]["name"].as_str().unwrap_or("COMPLETED").to_string(),
@@ -217,7 +218,6 @@ fn state(s: &Value) -> String {
     }
 }
 
-/// The text for the agent, and the chip for the user.
 fn report(ws: &str, slug: &str, run: &Value, steps: &Value) -> (String, Value) {
     let status = state(&run["state"]);
     let n = run["build_number"].as_u64().unwrap_or_default();
@@ -244,9 +244,9 @@ fn report(ws: &str, slug: &str, run: &Value, steps: &Value) -> (String, Value) {
 
 fn bitbucket_error(status: u16) -> String {
     match status {
-        401 => t!("Bitbucket refuse l’e-mail et le jeton du compte api.bitbucket.org de l’extension MEP.", "Bitbucket refused the email and token of the api.bitbucket.org account of the Production release extension."),
-        403 => t!("Le jeton Bitbucket n’a pas le droit read:pipeline:bitbucket.", "The Bitbucket token lacks the read:pipeline:bitbucket scope."),
-        404 => t!("Bitbucket ne trouve pas ce dépôt avec le compte de l’extension MEP.", "Bitbucket does not find this repository with the account of the Production release extension."),
+        401 => "Bitbucket refused the email and token of the api.bitbucket.org account of the Production release extension.".into(),
+        403 => "The Bitbucket token lacks the read:pipeline:bitbucket scope.".into(),
+        404 => "Bitbucket does not find this repository with the account of the Production release extension.".into(),
         s => format!("Bitbucket {s}"),
     }
 }
@@ -259,13 +259,10 @@ fn pipeline(agent: &Agent, input: &str) -> Result<String, String> {
         return Err("Give the merge commit, as git rev-parse prints it.".into());
     }
     let list = format!("https://bitbucket.org/{ws}/{slug}/pipelines");
-    let a = host::accounts().into_iter().find(is_bitbucket).ok_or_else(|| {
-        t!(
-            "Aucun compte Bitbucket dans l’extension MEP\u{a0}: ajoutez-en un, serveur api.bitbucket.org, dans Réglages › Extensions › MEP. Les pipelines\u{a0}: {}",
-            "No Bitbucket account in the Production release extension: add one, server api.bitbucket.org, in Settings › Extensions › Production release. The pipelines: {}",
-            list
-        )
-    })?;
+    let a = host::accounts()
+        .into_iter()
+        .find(is_bitbucket)
+        .ok_or_else(|| format!("No Bitbucket account in the Production release extension: the user adds one, server api.bitbucket.org, in Settings › Extensions › Production release. The pipelines: {list}"))?;
     let base = format!("https://{BITBUCKET}/2.0/repositories/{ws}/{slug}/pipelines");
     let (s, runs) = fetch(&a, "GET", format!("{base}?sort=-created_on&pagelen=30"), None)?;
     if s != 200 {
@@ -283,7 +280,7 @@ fn pipeline(agent: &Agent, input: &str) -> Result<String, String> {
 
 const PROCESS: &str = include_str!("process.md");
 
-const SPECIFICS: &str = "The user wrote these deployment specifics for this project in the MEP panel. Follow them: they add to the procedure above and take precedence over it where they differ, such as extra steps, checks, a confirmation to wait for, or what makes the deployment over. When they add conditions after the pipeline succeeded, the deployment is over only once these are met: the Jira update, the tag and the cleanup wait for them.";
+const SPECIFICS: &str = "The user wrote these deployment specifics for this project in the Production release panel. Follow them: they add to the procedure above and take precedence over it where they differ, such as extra steps, checks, a confirmation to wait for, or what makes the deployment over. When they add conditions after the pipeline succeeded, the deployment is over only once these are met: the Jira update, the tag and the cleanup wait for them.";
 
 fn procedure(jql: &str, specifics: &str) -> String {
     let p = PROCESS.replace("{jql}", jql);
@@ -294,28 +291,82 @@ fn procedure(jql: &str, specifics: &str) -> String {
     format!("{p}\n<deployment-specifics>\n{SPECIFICS}\n\n<text>\n{text}\n</text>\n</deployment-specifics>\n")
 }
 
-fn view(c: &Config, warning: &str) -> Value {
-    json!({ "type": "config", "jira": c.jira, "status": c.status, "done": c.done, "po": c.po, "po_name": c.po_name, "specifics": c.specifics, "accounts": jira_accounts().len(), "bitbucket": host::accounts().iter().any(is_bitbucket), "warning": warning, "jql": jql(c) })
+fn view(c: &Config, warning: &str, candidates: Vec<Value>) -> Value {
+    let list: Vec<Value> = host::accounts().iter().map(|a| json!({ "site": field(a, "site"), "kind": if is_bitbucket(a) { "bitbucket" } else { "jira" } })).collect();
+    json!({ "type": "config", "jira": c.jira, "status": c.status, "done": c.done, "po": c.po, "po_name": c.po_name, "specifics": c.specifics, "extra": c.extra, "list": list, "warning": warning, "candidates": candidates, "jql": jql(c) })
 }
 
-fn store(project: &str, m: &Value) -> Result<(Config, String), String> {
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '-')
+}
+
+fn store(project: &str, m: &Value) -> Result<(Config, Value), String> {
     let text = |k: &str| m[k].as_str().unwrap_or_default().trim().to_string();
     let old = config(project);
-    let mut c = Config { jira: text("jira").to_uppercase(), status: text("status"), done: text("done"), po: text("po"), specifics: text("specifics"), ..Default::default() };
+    let mut c = Config { jira: text("jira").to_uppercase(), status: text("status"), done: text("done"), po: text("po"), specifics: text("specifics"), extra: old.extra.clone(), ..Default::default() };
     if !c.jira.is_empty() && !valid_key(&c.jira) {
         return Err(t!("«\u{202f}{}\u{202f}» n’est pas une clé de projet Jira\u{a0}: des majuscules, chiffres ou _, comme RM.", "“{}” is not a Jira project key: capitals, digits or _, like RM.", c.jira));
     }
-    let mut warning = String::new();
-    if c.po == old.po && c.jira == old.jira && !old.po_id.is_empty() {
+    let (mut warning, mut candidates) = (String::new(), vec![]);
+    let chosen = text("pick");
+    if !c.po.is_empty() && valid_id(&chosen) {
+        (c.po_id, c.po_name) = (chosen, c.po.clone());
+    } else if c.po == old.po && c.jira == old.jira && !old.po_id.is_empty() {
         (c.po_id, c.po_name) = (old.po_id, old.po_name);
     } else if !c.po.is_empty() && !c.jira.is_empty() {
         match find_po(&c.jira, &c.po) {
             Ok((id, name)) => (c.po_id, c.po_name) = (id, name),
-            Err(e) => warning = e,
+            Err((e, people)) => (warning, candidates) = (e, people),
         }
     }
     save(project, &c);
-    Ok((c, warning))
+    let v = view(&c, &warning, candidates);
+    Ok((c, v))
+}
+
+fn tickets(project: &str) -> Result<Value, String> {
+    let c = config(project);
+    let q = jql(&c);
+    if q.is_empty() {
+        return Ok(json!({ "type": "tickets", "jql": "", "tickets": [], "extra": c.extra }));
+    }
+    let a = site(&c.jira, true)?;
+    let all = if c.extra.is_empty() { format!("{q} ORDER BY key") } else { format!("({q}) OR key in ({}) ORDER BY key", c.extra.join(", ")) };
+    let (s, found) = call(&a, "POST", "3/search/jql", Some(json!({ "jql": all, "fields": ["summary", "issuetype"], "maxResults": 100 })))?;
+    if s != 200 {
+        return Err(why(s, &found));
+    }
+    let list: Vec<Value> = found["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| json!({ "key": i["key"], "title": i["fields"]["summary"], "type": i["fields"]["issuetype"]["name"], "extra": c.extra.iter().any(|k| i["key"] == k.as_str()) }))
+        .collect();
+    Ok(json!({ "type": "tickets", "jql": q, "site": field(&a, "site"), "tickets": list, "extra": c.extra }))
+}
+
+fn add_ticket(project: &str, key: &str) -> Result<(), String> {
+    let key = key.trim().to_uppercase();
+    if !valid_ticket(&key) {
+        return Err(t!("«\u{202f}{}\u{202f}» n’est pas une clé de ticket Jira, comme RM-12.", "“{}” is not a Jira ticket key, like RM-12.", key));
+    }
+    let mut c = config(project);
+    if c.extra.contains(&key) {
+        return Ok(());
+    }
+    match call(&site(&c.jira, true)?, "GET", &format!("3/issue/{key}?fields=summary"), None)? {
+        (200, _) => {}
+        (404, _) => return Err(t!("{} est introuvable dans Jira avec les comptes de l’extension MEP.", "{} is not found in Jira with the accounts of the Production release extension.", key)),
+        (s, b) => return Err(why(s, &b)),
+    }
+    c.extra.push(key);
+    save(project, &c);
+    Ok(())
+}
+
+fn first_message(c: &Config, q: &str) -> String {
+    let added = if c.extra.is_empty() { String::new() } else { format!(", plus {}, which I added by hand", c.extra.join(", ")) };
+    format!("Prepare the {} production release following the attached procedure. The tickets: those of `{q}`{added}. First show me the list with the checks and wait for my go.", c.jira)
 }
 
 fn prepare(agent: &Agent, c: &Config) -> Result<(), String> {
@@ -325,42 +376,62 @@ fn prepare(agent: &Agent, c: &Config) -> Result<(), String> {
     }
     let d = json!({
         "name": t!("MEP {}", "Release {}", c.jira),
-        "text": t!(
-            "Prépare la MEP de {} en suivant la procédure jointe. Les tickets\u{a0}: `{}`. Montre-moi d’abord la liste avec les vérifications et attends mon feu vert.",
-            "Prepare the {} production release following the attached procedure. The tickets: `{}`. First show me the list with the checks and wait for my go.",
-            c.jira,
-            q
-        ),
-        "goal": t!(
-            "La PR release → main est mergée, son pipeline de déploiement a réussi, puis les tickets Jira sont mis à jour, le tag release/AAAAMMJJ_HHmm est posé sur main, les branches livrées sont supprimées et main est mergée dans staging.{}",
+        "text": first_message(c, &q),
+        "goal": format!(
             "The release → main pull request is merged, its deployment pipeline succeeded, then the Jira tickets are updated, the release/YYYYMMDD_HHmm tag is on main, the delivered branches are deleted and main is merged into staging.{}",
-            if c.specifics.is_empty() { "" } else if en() { " The project's deployment specifics are followed." } else { " Les spécificités de déploiement du projet sont respectées." }
+            if c.specifics.is_empty() { "" } else { " The project's deployment specifics are followed." }
         ),
         "context": procedure(&q, &c.specifics),
     });
-    host::open_new_agent(&agent.id, &d.to_string());
+    let draft = host::open_new_agent(&agent.id, &d.to_string());
+    host::state_set("draft", Some(&json!([draft, agent.project]).to_string()));
     Ok(())
 }
 
+fn started(draft: &str) {
+    let Some((id, project)) = host::state_get("draft").and_then(|s| serde_json::from_str::<(String, String)>(&s).ok()) else { return };
+    if id != draft {
+        return;
+    }
+    host::state_set("draft", None);
+    let mut c = config(&project);
+    if !c.extra.is_empty() {
+        c.extra.clear();
+        save(&project, &c);
+        host::panel_post("main", r#"{"type":"refresh"}"#);
+    }
+}
+
 fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
+    let p = &agent.project;
     Ok(match kind {
         "ready" => {
             if let Some(lang) = m["lang"].as_str() {
                 host::state_set("lang", Some(if lang.starts_with("fr") { "fr" } else { "en" }));
             }
-            let (c, w) = store(&agent.project, &json!(config(&agent.project)))?;
-            view(&c, &w)
+            store(p, &json!(config(p)))?.1
         }
-        "save" => {
-            let (c, w) = store(&agent.project, m)?;
-            view(&c, &w)
-        }
+        "save" => store(p, m)?.1,
         "prepare" => {
-            let (c, w) = store(&agent.project, m)?;
+            let (c, mut v) = store(p, m)?;
             prepare(agent, &c)?;
-            let mut v = view(&c, &w);
             v["type"] = "opened".into();
             v
+        }
+        "tickets" => tickets(p)?,
+        "add" => {
+            add_ticket(p, m["key"].as_str().unwrap_or_default())?;
+            tickets(p)?
+        }
+        "remove" => {
+            let mut c = config(p);
+            c.extra.retain(|k| m["key"] != k.as_str());
+            save(p, &c);
+            tickets(p)?
+        }
+        "account" => {
+            host::open_account(None, if m["kind"] == "bitbucket" { r#"{"site":"api.bitbucket.org"}"# } else { "{}" })?;
+            json!({ "type": "account-form" })
         }
         _ => return Err(format!("Unknown request {kind}.")),
     })
@@ -368,16 +439,20 @@ fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
 
 impl Extension for Mep {
     fn on_event(name: String, agent: Option<Agent>, data: String) {
-        if name != "panel.message" {
-            return;
-        }
         let data: Value = serde_json::from_str(&data).unwrap_or_default();
-        let m = &data["message"];
-        let Some(agent) = agent else { return };
-        let kind = m["type"].as_str().unwrap_or_default();
-        let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "message": e }));
-        reply["to"] = m["to"].clone();
-        host::panel_post("main", &reply.to_string());
+        match name.as_str() {
+            "accounts.changed" | "account.form" => host::panel_post("main", r#"{"type":"refresh"}"#),
+            "new-agent.started" => started(data["draft"].as_str().unwrap_or_default()),
+            "panel.message" => {
+                let m = &data["message"];
+                let Some(agent) = agent else { return };
+                let kind = m["type"].as_str().unwrap_or_default();
+                let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "message": e, "for": kind }));
+                reply["to"] = m["to"].clone();
+                host::panel_post("main", &reply.to_string());
+            }
+            _ => {}
+        }
     }
 
     fn call_tool(name: String, input: String, agent: Option<Agent>) -> Result<String, String> {
@@ -494,6 +569,25 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_config_saved_by_0_3_0() {
+        let old = r#"{"jira":"RM","status":"Validé","done":"Livré","po":"po@exemple.fr","po_id":"557058:1","po_name":"Camille Martin","specifics":"Attendre mon feu vert."}"#;
+        let again = serde_json::to_value(serde_json::from_str::<Config>(old).unwrap()).unwrap();
+        let mut expected: Value = serde_json::from_str(old).unwrap();
+        expected["extra"] = json!([]);
+        assert_eq!(again, expected);
+    }
+
+    #[test]
+    fn names_the_tickets_added_by_hand() {
+        let q = "project = RM AND status = \"Validé\" AND assignee = currentUser()";
+        let mut config = c("RM", "Validé");
+        assert_eq!(first_message(&config, q), format!("Prepare the RM production release following the attached procedure. The tickets: those of `{q}`. First show me the list with the checks and wait for my go."));
+        config.extra = vec!["RM-7".into(), "OPS-2".into()];
+        assert!(first_message(&config, q).contains(&format!("those of `{q}`, plus RM-7, OPS-2, which I added by hand. First")));
+        assert!(valid_id("557058:f58131cb-b67d-43c7") && !valid_id("") && !valid_id("1\"}") && !valid_id("a/b"));
+    }
+
+    #[test]
     fn encodes_the_query() {
         assert_eq!(encode("Zoé D'a@b.fr"), "Zo%C3%A9%20D%27a%40b.fr");
     }
@@ -508,7 +602,10 @@ mod tests {
         ]);
         assert_eq!(pick(&users, "marie dupont"), Ok(("1".into(), "Marie Dupont".into())));
         assert_eq!(pick(&users, "MARIE@client.fr"), Ok(("1".into(), "Marie Dupont".into())));
-        assert_eq!(pick(&users, "Marie"), Err(vec!["Marie Dupont".to_string(), "Marie Durand".to_string()]));
+        assert_eq!(
+            pick(&users, "Marie"),
+            Err(vec![json!({ "id": "1", "name": "Marie Dupont", "email": "marie@client.fr" }), json!({ "id": "2", "name": "Marie Durand", "email": null })])
+        );
         assert_eq!(pick(&json!([users[1]]), "Durand"), Ok(("2".into(), "Marie Durand".into())));
         assert_eq!(pick(&json!([]), "x"), Err(vec![]));
     }
