@@ -1,3 +1,7 @@
+## 0.4.1 · 2026-12-09
+
+- The Production release panel follows the language you chose in Squadron (Settings › Preferences), from Squadron 0.86. Before, it keeps your system's language.
+
 ## 0.4.0 · 2026-12-09
 
 - The Production release panel is redone on one sheet: the fields on the left, the deployment specifics on the right, and Prepare the release always in view at the bottom (Ctrl ↵).
